@@ -4,7 +4,8 @@ export type CategoryId =
   | "philosophy"
   | "psychology"
   | "world"
-  | "blitz";
+  | "blitz"
+  | "ai";
 
 export interface QuizQuestion {
   id: string;
@@ -16,6 +17,7 @@ export interface QuizQuestion {
   correctIndex: 0 | 1 | 2 | 3;
   hint: string;
   explanation: string;
+  wrongReasons?: [string, string, string, string];
   difficulty: "easy" | "medium" | "hard";
   xp: number;
 }

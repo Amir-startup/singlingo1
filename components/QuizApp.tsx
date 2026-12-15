@@ -34,6 +34,7 @@ import {
   upsertPlayerToSupabase,
 } from "@/lib/supabase";
 import { sound } from "@/lib/sound";
+import { AiModeModal } from "./AiModeModal";
 import { SupabaseAuthGate } from "./SupabaseAuthGate";
 import { MascotPop } from "./MascotPop";
 import { AnswerRecordPayload, QuizArena, RoundResult } from "./QuizArena";
@@ -55,9 +56,12 @@ export function QuizApp() {
   const [activeSession, setActiveSession] = useState<{
     category: CategoryId;
     stage?: QuestStage | null;
+    aiTopic?: string;
+    aiQuestions?: QuizQuestion[];
   } | null>(null);
 
   const [wheelOpen, setWheelOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [globalMascot, setGlobalMascot] = useState<{
     visible: boolean;
     key: number;
@@ -265,7 +269,7 @@ export function QuizApp() {
         const nextCatStats = { ...prev.categoryStats };
         (
           Object.keys(res.categoryBreakdown) as Array<
-            Exclude<CategoryId, "blitz">
+            Exclude<CategoryId, "blitz" | "ai">
           >
         ).forEach((cat) => {
           const delta = res.categoryBreakdown[cat];
@@ -549,6 +553,19 @@ export function QuizApp() {
 
             <button
               type="button"
+              onClick={() => {
+                sound.playClick();
+                setAiModalOpen(true);
+              }}
+              className="flex cursor-pointer items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 text-xs font-extrabold text-cyan-300 transition hover:bg-cyan-500/25"
+              title="AI-режим: сгенерировать свой квиз"
+            >
+              <span>🤖</span>
+              <span className="hidden sm:inline">AI</span>
+            </button>
+
+            <button
+              type="button"
               onClick={toggleSound}
               aria-label={state.soundEnabled ? "Выключить звук" : "Включить звук"}
               className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/5 text-sm transition hover:bg-white/15"
@@ -582,8 +599,13 @@ export function QuizApp() {
         {activeSession ? (
           <QuizArena
             category={activeSession.category}
+            aiTopic={activeSession.aiTopic}
             stage={activeSession.stage}
-            questionsPool={questionsPool}
+            questionsPool={
+              activeSession.category === "ai" && activeSession.aiQuestions
+                ? activeSession.aiQuestions
+                : questionsPool
+            }
             playerCoins={state.coins}
             onSpendCoins={handleSpendCoins}
             onRecordAnswer={handleRecordAnswer}
@@ -737,16 +759,28 @@ export function QuizApp() {
                     <span>350+ игроков сейчас в эфире</span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sound.playClick();
-                      setActiveSession({ category: "blitz", stage: null });
-                    }}
-                    className="cursor-pointer rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 px-6 py-3.5 font-display text-sm font-bold text-white shadow-lg shadow-violet-600/40 transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
-                  >
-                    Начать шоу сейчас ⚡
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        setAiModalOpen(true);
+                      }}
+                      className="cursor-pointer rounded-2xl border border-cyan-400/45 bg-cyan-500/20 px-5 py-3.5 font-display text-sm font-bold text-cyan-200 transition hover:bg-cyan-500/30 active:scale-95"
+                    >
+                      🤖 AI-Квиз по теме
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playClick();
+                        setActiveSession({ category: "blitz", stage: null });
+                      }}
+                      className="cursor-pointer rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 px-6 py-3.5 font-display text-sm font-bold text-white shadow-lg shadow-violet-600/40 transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
+                    >
+                      Начать шоу сейчас ⚡
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -855,6 +889,21 @@ export function QuizApp() {
           </div>
         </nav>
       )}
+
+      {/* AI Mode Generator Modal */}
+      <AiModeModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        onStartAiRound={(aiTopic, aiQuestions) => {
+          setAiModalOpen(false);
+          setActiveSession({
+            category: "ai",
+            aiTopic,
+            aiQuestions,
+            stage: null,
+          });
+        }}
+      />
 
       {/* Daily Gift Wheel Modal */}
       <WheelModal

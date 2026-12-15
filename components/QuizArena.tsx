@@ -10,6 +10,7 @@ import {
   pickRoundQuestions,
 } from "@/lib/quiz-data";
 import { sound } from "@/lib/sound";
+import { explainAnswerWithAi, hasConfiguredAiKey } from "@/lib/ai";
 import { MascotPop } from "./MascotPop";
 
 export interface RoundResult {
@@ -22,7 +23,7 @@ export interface RoundResult {
   earnedGems: number;
   bestComboInRound: number;
   categoryBreakdown: Record<
-    Exclude<CategoryId, "blitz">,
+    Exclude<CategoryId, "blitz" | "ai">,
     { correct: number; answered: number }
   >;
 }
@@ -37,6 +38,7 @@ export interface AnswerRecordPayload {
 
 interface QuizArenaProps {
   category: CategoryId;
+  aiTopic?: string;
   stage?: QuestStage | null;
   questionsPool?: QuizQuestion[];
   playerCoins: number;
@@ -59,6 +61,7 @@ const CHEER_LINES = [
 
 export function QuizArena({
   category,
+  aiTopic,
   stage,
   questionsPool,
   playerCoins,
@@ -68,10 +71,19 @@ export function QuizArena({
   onExit,
 }: QuizArenaProps) {
   const catMeta =
-    QUIZ_CATEGORIES.find((c) => c.id === category) ?? QUIZ_CATEGORIES[0];
+    category === "ai"
+      ? {
+          id: "ai" as const,
+          title: aiTopic ? `AI-Квиз: ${aiTopic}` : "AI-Квиз",
+          icon: "🤖",
+          rewardCoins: 170,
+        }
+      : (QUIZ_CATEGORIES.find((c) => c.id === category) ?? QUIZ_CATEGORIES[0]);
 
   const [questions] = useState<QuizQuestion[]>(() =>
-    pickRoundQuestions(category, category === "blitz" ? 8 : 7, questionsPool)
+    category === "ai" && questionsPool && questionsPool.length > 0
+      ? questionsPool
+      : pickRoundQuestions(category, category === "blitz" ? 8 : 7, questionsPool)
   );
   const [index, setIndex] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -95,7 +107,14 @@ export function QuizArena({
     philosophy: { correct: 0, answered: 0 },
     psychology: { correct: 0, answered: 0 },
     world: { correct: 0, answered: 0 },
+    ai: { correct: 0, answered: 0 },
   });
+
+  // AI Explanation state per question
+  const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [followUpText, setFollowUpText] = useState("");
 
   // Lifelines / Actions
   const [eliminatedIndices, setEliminatedIndices] = useState<number[]>([]);
@@ -243,6 +262,9 @@ export function QuizArena({
     setTimeLeft(QUESTION_SECONDS);
     setEliminatedIndices([]);
     setShowHint(false);
+    setAiExplanation(null);
+    setAiError(null);
+    setFollowUpText("");
   }, [
     index,
     questions.length,
@@ -298,6 +320,30 @@ export function QuizArena({
     const boosted = Math.min(35, timeLeftRef.current + 15);
     timeLeftRef.current = boosted;
     setTimeLeft(boosted);
+  };
+
+  const handleAskAiExplain = async (followUp?: string) => {
+    if (!currentQ || aiLoading) return;
+    setAiLoading(true);
+    setAiError(null);
+    sound.playClick();
+    try {
+      const reply = await explainAnswerWithAi({
+        question: currentQ,
+        selectedOptionIndex: selectedIdx,
+        followUpQuestion: followUp,
+      });
+      setAiExplanation(reply);
+      if (followUp) setFollowUpText("");
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось получить разбор от AI."
+      );
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   // Action 4: Streak Shield
@@ -580,34 +626,119 @@ export function QuizArena({
           })}
         </div>
 
-        {/* Explanation + Next Button after Answer */}
+        {/* Explanation + AI Wrong-Answer Breakdown + Next Button */}
         {isAnswered && (
-          <div className="animate-card-enter mt-5 flex flex-col justify-between gap-4 rounded-2xl border border-white/15 bg-[#120e29]/90 p-4 sm:flex-row sm:items-center">
-            <div className="min-w-0">
-              <div
-                className={`text-xs font-extrabold uppercase tracking-wider ${
-                  selectedIdx === currentQ.correctIndex
-                    ? "text-emerald-400"
-                    : "text-rose-400"
-                }`}
-              >
-                {timedOut
-                  ? "⏰ Время вышло!"
-                  : selectedIdx === currentQ.correctIndex
-                    ? "✨ Точно в цель!"
-                    : "💡 Не совсем так"}
+          <div className="animate-card-enter mt-5 flex flex-col gap-3 rounded-2xl border border-white/15 bg-[#120e29]/90 p-4">
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+              <div className="min-w-0">
+                <div
+                  className={`text-xs font-extrabold uppercase tracking-wider ${
+                    selectedIdx === currentQ.correctIndex
+                      ? "text-emerald-400"
+                      : "text-rose-400"
+                  }`}
+                >
+                  {timedOut
+                    ? "⏰ Время вышло!"
+                    : selectedIdx === currentQ.correctIndex
+                      ? "✨ Точно в цель!"
+                      : "💡 Не совсем так"}
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-violet-100/85 sm:text-sm">
+                  {currentQ.explanation}
+                </p>
+
+                {/* Instant option-specific explanation if AI question generated wrongReasons */}
+                {selectedIdx !== null &&
+                  selectedIdx !== currentQ.correctIndex &&
+                  currentQ.wrongReasons?.[selectedIdx] && (
+                    <div className="mt-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200">
+                      <span className="font-extrabold">
+                        Почему «{currentQ.options[selectedIdx]}» неверно:{" "}
+                      </span>
+                      {currentQ.wrongReasons[selectedIdx]}
+                    </div>
+                  )}
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-violet-100/85 sm:text-sm">
-                {currentQ.explanation}
-              </p>
+
+              <button
+                type="button"
+                onClick={handleNext}
+                className="shrink-0 cursor-pointer rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-3 font-display text-sm font-bold text-white shadow-lg shadow-violet-600/35 transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
+              >
+                {index + 1 >= questions.length ? "Итоги шоу →" : "Дальше →"}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleNext}
-              className="shrink-0 cursor-pointer rounded-2xl bg-gradient-to-r from-violet-600 to-indigo-600 px-5 py-3 font-display text-sm font-bold text-white shadow-lg shadow-violet-600/35 transition hover:scale-[1.03] hover:brightness-110 active:scale-95"
-            >
-              {index + 1 >= questions.length ? "Итоги шоу →" : "Дальше →"}
-            </button>
+
+            {/* AI Deep Solution & Follow-up Block */}
+            <div className="border-t border-white/10 pt-3">
+              {!aiExplanation && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => handleAskAiExplain()}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-extrabold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                  >
+                    <span>🤖</span>
+                    <span>
+                      {aiLoading
+                        ? "AI готовит разбор..."
+                        : selectedIdx !== currentQ.correctIndex
+                          ? "Разобрать ошибку с AI: почему ответ неверный?"
+                          : "Подробнее от AI: почему этот ответ верный?"}
+                    </span>
+                  </button>
+                  {!hasConfiguredAiKey() && (
+                    <span className="text-[11px] font-semibold text-violet-300/70">
+                      Нужен ключ Gemini/OpenAI в «AI-Режиме»
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {aiError && (
+                <div className="mt-2 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-200">
+                  {aiError}
+                </div>
+              )}
+
+              {aiExplanation && (
+                <div className="animate-card-enter rounded-2xl border border-cyan-400/35 bg-cyan-500/10 p-3.5">
+                  <div className="text-xs font-extrabold text-cyan-300">
+                    🤖 Разбор от AI
+                  </div>
+                  <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-cyan-50/90 sm:text-sm">
+                    {aiExplanation}
+                  </p>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (followUpText.trim()) {
+                        handleAskAiExplain(followUpText.trim());
+                      }
+                    }}
+                    className="mt-3 flex items-center gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={followUpText}
+                      onChange={(e) => setFollowUpText(e.target.value)}
+                      placeholder="Спросить AI: например, «почему не вариант B?»"
+                      className="flex-1 rounded-xl border border-white/15 bg-[#0c0920] px-3 py-2 text-xs font-semibold text-white placeholder:text-violet-300/45 focus:border-cyan-400 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={aiLoading || !followUpText.trim()}
+                      className="cursor-pointer rounded-xl bg-cyan-500 px-3.5 py-2 text-xs font-extrabold text-slate-950 transition hover:brightness-110 disabled:opacity-45"
+                    >
+                      {aiLoading ? "..." : "Спросить"}
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

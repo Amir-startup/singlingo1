@@ -33,7 +33,10 @@ export function RadialMap({ state, onStartStage, onOpenWheel }: RadialMapProps) 
 
   // Calculate 4-axis skill radar percentages (matching Image 1 central diamond!)
   const radarMetrics = useMemo(() => {
-    const calcPct = (cats: Array<Exclude<CategoryId, "blitz">>, fallback: number) => {
+    const calcPct = (
+      cats: Array<Exclude<CategoryId, "blitz" | "ai">>,
+      fallback: number
+    ) => {
       let c = 0;
       let a = 0;
       cats.forEach((k) => {

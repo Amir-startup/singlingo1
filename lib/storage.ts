@@ -24,7 +24,7 @@ export interface PlayerState {
   roundsCompleted: number;
   soundEnabled: boolean;
   lastWheelSpinDate: string | null;
-  categoryStats: Record<Exclude<CategoryId, "blitz">, CategoryStats>;
+  categoryStats: Record<Exclude<CategoryId, "blitz" | "ai">, CategoryStats>;
 }
 
 const STORAGE_KEY = "lumina_quiz_state_v1";
