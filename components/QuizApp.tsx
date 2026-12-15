@@ -34,6 +34,7 @@ import {
   upsertPlayerToSupabase,
 } from "@/lib/supabase";
 import { sound } from "@/lib/sound";
+import { slimeVoice } from "@/lib/voice";
 import { AiModeModal } from "./AiModeModal";
 import { SupabaseAuthGate } from "./SupabaseAuthGate";
 import { MascotPop } from "./MascotPop";
@@ -83,6 +84,8 @@ export function QuizApp() {
 
   useEffect(() => {
     sound.enabled = state.soundEnabled;
+    slimeVoice.enabled = state.soundEnabled;
+    if (!state.soundEnabled) slimeVoice.stop();
   }, [state.soundEnabled]);
 
   useEffect(() => {
@@ -369,6 +372,8 @@ export function QuizApp() {
     updatePlayerState((prev) => {
       const next = !prev.soundEnabled;
       sound.enabled = next;
+      slimeVoice.enabled = next;
+      if (!next) slimeVoice.stop();
       if (next) sound.playClick();
       return { ...prev, soundEnabled: next };
     });

@@ -10,8 +10,10 @@ import {
   pickRoundQuestions,
 } from "@/lib/quiz-data";
 import { sound } from "@/lib/sound";
+import { slimeVoice } from "@/lib/voice";
 import { explainAnswerWithAi, hasConfiguredAiKey } from "@/lib/ai";
 import { MascotPop } from "./MascotPop";
+import { SlimeVideo } from "./SlimeVideo";
 
 export interface RoundResult {
   category: CategoryId;
@@ -115,6 +117,13 @@ export function QuizArena({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [followUpText, setFollowUpText] = useState("");
+  const [slimeSpeaking, setSlimeSpeaking] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      slimeVoice.stop();
+    };
+  }, []);
 
   // Lifelines / Actions
   const [eliminatedIndices, setEliminatedIndices] = useState<number[]>([]);
@@ -231,6 +240,8 @@ export function QuizArena({
 
   const handleNext = useCallback(() => {
     sound.playClick();
+    slimeVoice.stop();
+    setSlimeSpeaking(false);
     setMascotVisible(false);
 
     if (index + 1 >= questions.length) {
@@ -322,6 +333,18 @@ export function QuizArena({
     setTimeLeft(boosted);
   };
 
+  const speakTextWithSlime = (text: string) => {
+    if (slimeSpeaking) {
+      slimeVoice.stop();
+      setSlimeSpeaking(false);
+      return;
+    }
+    slimeVoice.speak(text, {
+      onStart: () => setSlimeSpeaking(true),
+      onEnd: () => setSlimeSpeaking(false),
+    });
+  };
+
   const handleAskAiExplain = async (followUp?: string) => {
     if (!currentQ || aiLoading) return;
     setAiLoading(true);
@@ -334,6 +357,10 @@ export function QuizArena({
         followUpQuestion: followUp,
       });
       setAiExplanation(reply);
+      slimeVoice.speak(reply, {
+        onStart: () => setSlimeSpeaking(true),
+        onEnd: () => setSlimeSpeaking(false),
+      });
       if (followUp) setFollowUpText("");
     } catch (err) {
       setAiError(
@@ -670,30 +697,62 @@ export function QuizArena({
               </button>
             </div>
 
-            {/* AI Deep Solution & Follow-up Block */}
+            {/* AI Deep Solution & Talking Slime Block (Segment 2: 2.35s - 4.9s) */}
             <div className="border-t border-white/10 pt-3">
               {!aiExplanation && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={() => handleAskAiExplain()}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-extrabold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
-                  >
-                    <span>🤖</span>
-                    <span>
-                      {aiLoading
-                        ? "AI готовит разбор..."
-                        : selectedIdx !== currentQ.correctIndex
-                          ? "Разобрать ошибку с AI: почему ответ неверный?"
-                          : "Подробнее от AI: почему этот ответ верный?"}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() => handleAskAiExplain()}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-extrabold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                    >
+                      <span>🤖</span>
+                      <span>
+                        {aiLoading
+                          ? "AI готовит разбор..."
+                          : selectedIdx !== currentQ.correctIndex
+                            ? "Разобрать ошибку с AI: почему ответ неверный?"
+                            : "Подробнее от AI: почему этот ответ верный?"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const wrongNote =
+                          selectedIdx !== null &&
+                          selectedIdx !== currentQ.correctIndex &&
+                          currentQ.wrongReasons?.[selectedIdx]
+                            ? ` Почему вариант ${currentQ.options[selectedIdx]} неверный: ${currentQ.wrongReasons[selectedIdx]}`
+                            : "";
+                        speakTextWithSlime(`${currentQ.explanation}${wrongNote}`);
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-lime-400/35 bg-lime-400/15 px-3 py-2 text-xs font-extrabold text-lime-200 transition hover:bg-lime-400/25"
+                    >
+                      <span>{slimeSpeaking ? "⏹ Стоп" : "🔊 Озвучить Слизнем"}</span>
+                    </button>
+                  </div>
+
                   {!hasConfiguredAiKey() && (
                     <span className="text-[11px] font-semibold text-violet-300/70">
                       Нужен ключ Gemini/OpenAI в «AI-Режиме»
                     </span>
                   )}
+                </div>
+              )}
+
+              {slimeSpeaking && !aiExplanation && (
+                <div className="animate-card-enter mt-3 flex items-center gap-3 rounded-2xl border border-lime-400/35 bg-lime-400/10 p-3">
+                  <SlimeVideo
+                    mode="talk"
+                    isSpeaking={true}
+                    className="h-24 w-28 shrink-0"
+                  />
+                  <div className="text-xs font-bold text-lime-200">
+                    Слизень озвучивает объяснение ответа...
+                  </div>
                 </div>
               )}
 
@@ -705,12 +764,38 @@ export function QuizArena({
 
               {aiExplanation && (
                 <div className="animate-card-enter rounded-2xl border border-cyan-400/35 bg-cyan-500/10 p-3.5">
-                  <div className="text-xs font-extrabold text-cyan-300">
-                    🤖 Разбор от AI
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                    <button
+                      type="button"
+                      onClick={() => speakTextWithSlime(aiExplanation)}
+                      className="shrink-0 cursor-pointer self-start focus:outline-none"
+                      title="Нажмите, чтобы озвучить или остановить"
+                    >
+                      <SlimeVideo
+                        mode="talk"
+                        isSpeaking={slimeSpeaking}
+                        className="h-28 w-32 sm:h-32 sm:w-36"
+                      />
+                    </button>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-cyan-300">
+                          🤖 Разбор от AI-Слизня
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => speakTextWithSlime(aiExplanation)}
+                          className="cursor-pointer rounded-full border border-lime-400/40 bg-lime-400/15 px-2.5 py-0.5 text-[11px] font-extrabold text-lime-200 transition hover:bg-lime-400/25"
+                        >
+                          {slimeSpeaking ? "⏹ Остановить голос" : "🔊 Озвучить"}
+                        </button>
+                      </div>
+                      <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-cyan-50/90 sm:text-sm">
+                        {aiExplanation}
+                      </p>
+                    </div>
                   </div>
-                  <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-cyan-50/90 sm:text-sm">
-                    {aiExplanation}
-                  </p>
 
                   <form
                     onSubmit={(e) => {

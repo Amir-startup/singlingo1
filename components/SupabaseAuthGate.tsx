@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import Image from "next/image";
+import React, { useEffect, useRef, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabase";
 import { sound } from "@/lib/sound";
+import { slimeVoice } from "@/lib/voice";
+import { SlimeVideo } from "./SlimeVideo";
 
 interface SupabaseAuthGateProps {
   onAuthenticated: (user: {
@@ -46,6 +47,31 @@ export function SupabaseAuthGate({ onAuthenticated }: SupabaseAuthGateProps) {
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [statusTone, setStatusTone] = useState<"info" | "error" | "success">("info");
+  const [slimeSpeaking, setSlimeSpeaking] = useState(false);
+  const greetedRef = useRef(false);
+
+  const speakGreeting = (force = false) => {
+    if (!force && greetedRef.current) return;
+    greetedRef.current = true;
+    slimeVoice.speak(
+      "Привет! Я твой виртуальный помощник! Войди или зарегистрируйся, чтобы начать квиз-шоу.",
+      {
+        onStart: () => setSlimeSpeaking(true),
+        onEnd: () => setSlimeSpeaking(false),
+      }
+    );
+  };
+
+  useEffect(() => {
+    // Попытка автоозвучки при входе; если браузер заблокирует без клика — озвучит при первом взаимодействии
+    const timer = window.setTimeout(() => {
+      speakGreeting(false);
+    }, 350);
+    return () => {
+      window.clearTimeout(timer);
+      slimeVoice.stop();
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,20 +206,44 @@ export function SupabaseAuthGate({ onAuthenticated }: SupabaseAuthGateProps) {
         style={{ background: "radial-gradient(circle, #22d3ee 0%, transparent 70%)" }}
       />
 
-      <div className="animate-card-enter relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-violet-400/30 bg-gradient-to-b from-[#21184a]/95 via-[#161133]/95 to-[#100d26]/95 p-6 shadow-2xl sm:p-8">
+      <div
+        onPointerDown={() => speakGreeting(false)}
+        className="animate-card-enter relative z-10 w-full max-w-md overflow-hidden rounded-3xl border border-violet-400/30 bg-gradient-to-b from-[#21184a]/95 via-[#161133]/95 to-[#100d26]/95 p-6 shadow-2xl sm:p-8"
+      >
         <div className="flex flex-col items-center text-center">
-          <div className="animate-mascot-idle">
-            <Image
-              src="/mascot.png"
-              alt="Слаймик"
-              width={260}
-              height={210}
-              priority
-              className="h-24 w-auto drop-shadow-[0_12px_24px_rgba(163,230,53,0.45)]"
-            />
+          {/* Speech Bubble */}
+          <div className="mb-2.5 inline-flex items-center gap-2 rounded-2xl border border-lime-400/40 bg-[#1a143c]/95 px-3.5 py-2 shadow-lg shadow-lime-500/10">
+            <span className="text-xs font-extrabold text-lime-300">
+              «Привет! Я твой виртуальный помощник!»
+            </span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                speakGreeting(true);
+              }}
+              className="cursor-pointer rounded-full bg-lime-400/20 px-2 py-0.5 text-[11px] font-extrabold text-lime-200 transition hover:bg-lime-400/35"
+              title="Прослушать приветствие"
+            >
+              {slimeSpeaking ? "🔊 Говорит..." : "🔊 Озвучить"}
+            </button>
           </div>
 
-          <span className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/20 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-200">
+          {/* Waving Slime Video (Segment 1: 0.0s - 2.25s) */}
+          <button
+            type="button"
+            onClick={() => speakGreeting(true)}
+            className="cursor-pointer focus:outline-none"
+            aria-label="Слизень приветствует"
+          >
+            <SlimeVideo
+              mode="wave"
+              isSpeaking={slimeSpeaking}
+              className="h-44 w-60 sm:h-48 sm:w-64"
+            />
+          </button>
+
+          <span className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/20 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-200">
             🔒 Supabase Auth • Только для игроков
           </span>
 
